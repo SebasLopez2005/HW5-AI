@@ -1,55 +1,103 @@
-# CS3368 – Homework 5: Fashion-MNIST (from .gz files)
-# Author: <Your Name>
-# Instructor: Dr. Juan Carlos Rojas
-# ------------------------------------
+# CS3368 – Homework 5
+# Fashion-MNIST Linear & Softmax Regression
+# By Sebastian Lopez
+# Based on example by Dr. Juan Carlos Rojas
 
-import gzip
+import pickle
 import numpy as np
 import matplotlib.pyplot as plt
-import pandas as pd
-from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import LinearRegression, LogisticRegression
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
-from sklearn.model_selection import train_test_split
+import sklearn.preprocessing
+import sklearn.linear_model
+from sklearn.metrics import classification_report, accuracy_score
 
-# --- Replace TensorFlow loader with this ---
-def load_images(filename):
-    with gzip.open(filename, 'rb') as f:
-        data = np.frombuffer(f.read(), np.uint8, offset=16)
-    return data.reshape(-1, 28, 28)
+# Part 1: Load and prepare input data
+with open("fashion_mnist.pkl", "rb") as f:
+    train_data, train_labels, test_data, test_labels = pickle.load(f)
 
-def load_labels(filename):
-    with gzip.open(filename, 'rb') as f:
-        data = np.frombuffer(f.read(), np.uint8, offset=8)
-    return data
+print("Dataset loaded:")
+print("Train:", train_data.shape, train_labels.shape)
+print("Test :", test_data.shape, test_labels.shape)
 
-# --- Adjust paths to where your .gz files are saved ---
-# Example: "./data/train-images-idx3-ubyte.gz" if they’re inside a folder named "data"
-X_train = load_images("train-images-idx3-ubyte.gz")
-y_train = load_labels("train-labels-idx1-ubyte.gz")
-X_test = load_images("t10k-images-idx3-ubyte.gz")
-y_test = load_labels("t10k-labels-idx1-ubyte.gz")
+train_data = train_data.reshape(train_data.shape[0], -1)
+test_data = test_data.reshape(test_data.shape[0], -1)
 
-print("Train images:", X_train.shape, "Train labels:", y_train.shape)
-print("Test images:", X_test.shape, "Test labels:", y_test.shape)
+maxval = train_data.max()
+train_data = train_data / maxval
+test_data = test_data / maxval
 
-# --- Flatten and normalize for scikit-learn ---
-X_train = X_train.reshape((X_train.shape[0], -1)).astype(np.float32) / 255.0
-X_test = X_test.reshape((X_test.shape[0], -1)).astype(np.float32) / 255.0
-
-# Combine and re-split so we can standardize properly
-X = np.concatenate([X_train, X_test], axis=0)
-y = np.concatenate([y_train, y_test], axis=0)
-
-X_train, X_temp, y_train, y_temp = train_test_split(X, y, test_size=10000, random_state=42, stratify=y)
-X_val, X_test, y_val, y_test = train_test_split(X_temp, y_temp, test_size=5000, random_state=42, stratify=y_temp)
-
-scaler = StandardScaler()
-X_train_std = scaler.fit_transform(X_train)
-X_val_std = scaler.transform(X_val)
-X_test_std = scaler.transform(X_test)
+encoder = sklearn.preprocessing.OneHotEncoder(categories='auto', sparse_output=False)
+train_labels_onehot = encoder.fit_transform(train_labels.reshape(-1, 1))
+test_labels_onehot = encoder.transform(test_labels.reshape(-1, 1))
+num_classes = len(encoder.categories_[0])
 
 class_names = [
     "T-shirt/top", "Trouser", "Pullover", "Dress", "Coat",
     "Sandal", "Shirt", "Sneaker", "Bag", "Ankle boot"
 ]
+
+# Part 3: Linear Regression classifier
+print("\nTraining Linear Regression model...")
+model = sklearn.linear_model.LinearRegression()
+model.fit(train_data, train_labels_onehot)
+print("Training complete.")
+
+pred_proba = model.predict(test_data)
+pred = np.argmax(pred_proba, axis=1).astype("uint8")
+
+acc = accuracy_score(test_labels, pred)
+print(f"\nTest accuracy (Linear Regression): {acc*100:.2f}%\n")
+print("Classification report:\n")
+print(classification_report(test_labels, pred, target_names=class_names, digits=4))
+
+print("Min coef:", np.min(model.coef_))
+print("Max coef:", np.max(model.coef_))
+print("Coef mean:", np.mean(model.coef_))
+print("Coef stddev:", np.std(model.coef_))
+
+hist, bins = np.histogram(model.coef_, 500)
+center = (bins[:-1] + bins[1:]) / 2
+width = np.diff(bins)
+plt.bar(center, hist, align='center', width=width)
+plt.title("Coefficient Values Distribution (Linear Regression)")
+plt.xlabel("Coefficient value")
+plt.ylabel("Frequency")
+plt.show()
+
+for n in range(num_classes):
+    coef_img = model.coef_[n].reshape(28, 28)
+    coef_img = np.clip(coef_img, -0.1, 0.1)
+    plt.figure()
+    plt.imshow(coef_img, cmap="RdYlGn", vmin=-0.1, vmax=0.1)
+    plt.title(f"Linear Regression Coefficients (Class {n}: {class_names[n]})")
+    plt.colorbar()
+plt.show()
+
+# Part 4: Softmax Regression
+print("\nTraining Softmax Regression model (LogisticRegression)...")
+softmax = sklearn.linear_model.LogisticRegression(
+    multi_class="multinomial", solver="lbfgs", max_iter=200, n_jobs=-1
+)
+softmax.fit(train_data, train_labels.ravel())
+pred_softmax = softmax.predict(test_data)
+
+acc_softmax = accuracy_score(test_labels, pred_softmax)
+print(f"\nTest accuracy (Softmax Regression): {acc_softmax*100:.2f}%\n")
+print("Classification report:\n")
+print(classification_report(test_labels, pred_softmax, target_names=class_names, digits=4))
+
+# Part 5: Misclassified samples
+mis_idx = np.where(pred_softmax != test_labels)[0]
+print(f"\nMisclassified examples: {len(mis_idx)} / {len(test_labels)}")
+
+num_to_show = 12
+idxs = np.random.default_rng(42).choice(mis_idx, size=num_to_show, replace=False)
+
+plt.figure(figsize=(12, 8))
+for i, idx in enumerate(idxs):
+    plt.subplot(3, 4, i+1)
+    plt.imshow(test_data[idx].reshape(28, 28), cmap="gray")
+    plt.title(f"T: {class_names[test_labels[idx]]}\nP: {class_names[pred_softmax[idx]]}")
+    plt.axis("off")
+plt.suptitle("Misclassified Examples (Softmax Regression)")
+plt.tight_layout()
+plt.show()
