@@ -75,7 +75,7 @@ plt.show()
 # Part 4: Softmax Regression
 print("\nTraining Softmax Regression model (LogisticRegression)...")
 softmax = sklearn.linear_model.LogisticRegression(
-    multi_class="multinomial", solver="lbfgs", max_iter=200, n_jobs=-1
+    multi_class="multinomial", solver="lbfgs", max_iter=400, n_jobs=-1
 )
 softmax.fit(train_data, train_labels.ravel())
 pred_softmax = softmax.predict(test_data)
